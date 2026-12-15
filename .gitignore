@@ -50,3 +50,11 @@ test_files/*_extracted.txt
 
 # Backup folders
 test_files_backup/
+
+# InvoiceAI web app
+webapp_data/
+frontend/node_modules/
+frontend/dist/
+
+# Benchmark outputs (contain document text); reports are kept
+benchmark/runs/

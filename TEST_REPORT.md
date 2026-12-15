@@ -1,5 +1,23 @@
 # Document-to-Excel Automation Pipeline — Final Handover & Test Report
 
+## Update, 15 December 2026: FreeLLMAPI
+
+| | Result |
+|:--|:--|
+| Samples delivered under 20 s | 15/15 (median 7.5 s, slowest 10.7 s) |
+| Accuracy | 13 passed, 2 partly right (samples 14 and 15) |
+| Header fields / line items / totals | 109/110, 53/54, 15/15 |
+| Unit tests | 66/66 pass |
+| Web app | One real upload, correct in 8.9 s |
+
+Two Gemini models were needed because of the free daily limit, and each sample
+ran once. See [the benchmark report](benchmark/BENCHMARK_REPORT.md) for the limits
+of these numbers and the LM Studio comparison.
+
+The October report for LM Studio follows unchanged.
+
+---
+
 **Date:** 2026-10-26  
 **Environment:** Python 3.13.2 · Windows 11 · Local LM Studio (`http://localhost:1234/v1`)  
 **Configured Model:** `qwen2.5-3b-instruct`  

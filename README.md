@@ -1,20 +1,22 @@
 # Document-to-Excel Pipeline
 
 Converts text-based PDF invoices into structured Excel spreadsheets using a
-locally hosted LLM (Qwen 2.5) via [LM Studio](https://lmstudio.ai/).
+language model: free cloud models through
+[FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi), or a local Qwen 2.5
+in [LM Studio](https://lmstudio.ai/).
 
 ---
 
 ## Overview
 
 ```
-PDF / TXT  →  pdftotext  →  LLM (LM Studio)  →  JSON  →  Excel (.xlsx)
+PDF / TXT  →  pdftotext  →  LLM (FreeLLMAPI or LM Studio)  →  JSON  →  Excel (.xlsx)
 ```
 
 The pipeline:
 1. Extracts text from the PDF using the bundled `pdftotext` (Poppler).
-2. Splits the text into page batches and sends each batch to the LLM.
-3. Validates the structured JSON response and retries up to 3 times per batch.
+2. Groups the pages into as few requests as possible (LM Studio: one page each).
+3. Validates the JSON answer; up to 3 attempts per batch, within the deadline.
 4. Maps all fields to a fixed Excel schema (17 header + 6 line-item columns).
 5. Writes the Excel file and a diagnostic JSON report alongside it.
 
@@ -25,8 +27,7 @@ The pipeline:
 | Requirement | Version tested |
 |-------------|---------------|
 | Python | 3.13.2 |
-| [LM Studio](https://lmstudio.ai/) | ≥ 0.3 |
-| Model loaded in LM Studio | `qwen2.5-3b-instruct` |
+| FreeLLMAPI **or** LM Studio with `qwen2.5-3b-instruct` | see below |
 | Windows | 10 / 11 (Poppler binaries bundled in `bin/`) |
 
 ---
@@ -47,39 +48,82 @@ pip install -r requirements.txt
 
 ---
 
-## LM Studio Setup
+## Model server setup
 
-1. Download and install [LM Studio](https://lmstudio.ai/).
-2. Inside LM Studio, download **Qwen 2.5 3B Instruct** (search: `qwen2.5-3b-instruct`).
-3. Start the **Local Server** tab — the default endpoint is `http://localhost:1234/v1`.
-4. Load the Qwen model so the server shows **"Model loaded"**.
+The pipeline talks to one of two servers, chosen with `LLM_PROVIDER` in `.env`.
+Without a `.env` file it uses LM Studio, as before.
 
-> [!IMPORTANT]
-> The pipeline will time out after 180 seconds per LLM call. If your machine
-> is slow, increase `timeout_seconds` in `config.ini`.
+| | FreeLLMAPI | LM Studio |
+|---|---|---|
+| Where the model runs | Cloud providers, through a router on this computer | This computer |
+| Invoice text | **Is sent to outside providers** | Stays on this computer |
+| Needs | Internet and at least one free provider key | About 4 GB of free RAM |
+
+> [!WARNING]
+> With FreeLLMAPI the text of every document goes to whichever provider answers.
+> Use synthetic or approved invoices only, and enable only providers whose data
+> retention and training terms you accept. Free tiers have rate limits and no
+> guarantees; FreeLLMAPI describes itself as meant for personal experimentation,
+> not production.
+
+### FreeLLMAPI
+
+1. Install [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi). On Windows
+   the simplest way is the desktop app from the Microsoft Store.
+   (Running it from source needs Node 20 to 24.)
+2. Open its dashboard, go to **Keys** and add a key from at least one provider.
+   **Switch off the keyless providers (Kilo, AI Horde, OVH and others): they are
+   on by default**, and Kilo logs prompts for training. If only some models of
+   your provider work, choose **Model scope > Clear scope** on its key.
+3. Copy the **unified key** (starts with `freellmapi-`).
+4. In the project folder:
+
+   ```powershell
+   copy .env.example .env
+   notepad .env
+   ```
+
+   Paste the key after `FREE_LLM_API_KEY=` and check `FREE_LLM_API_BASE_URL`:
+   `http://127.0.0.1:31415/v1` for the desktop app, `http://localhost:3001/v1`
+   for Docker or source.
+5. See which models are available and compare a few on real samples:
+
+   ```powershell
+   python benchmark\evaluate_models.py --list
+   python benchmark\evaluate_models.py auto:fast MODEL_ID
+   ```
+
+   Put the best one in `FREE_LLM_MODEL`.
+
+### Going back to LM Studio
+
+Set `LLM_PROVIDER=lm_studio` in `.env` (or delete `.env`), start LM Studio's
+local server and run `.\load_model.bat`. Prompt, page batching and request
+format are then the original ones.
 
 ---
 
 ## Configuration
 
-All settings live in [`config.ini`](config.ini).  
-A safe template with comments is provided as [`config.example.ini`](config.example.ini).
+First match wins: environment variable, `.env`, `config.ini`, built-in default.
+The FreeLLMAPI key is read only from the environment or `.env`.
+[`.env.example`](.env.example) explains every FreeLLMAPI setting;
+[`config.example.ini`](config.example.ini) holds the LM Studio and PDF settings.
 
-```ini
-[lm_studio]
-base_url        = http://localhost:1234/v1   # LM Studio server URL
-api_token       = lm-studio                  # Any non-empty string
-model           = qwen2.5-3b-instruct        # Model identifier in LM Studio
-timeout_seconds = 180                        # Per-request LLM timeout (seconds)
-temperature     = 0.1                        # Low temp → more deterministic output
-max_output_tokens = 2048                     # Keep ≤ 2048 to prevent hangs
-
-[pipeline]
-batch_size            = 3    # Pages per LLM call
-sparse_page_threshold = 30   # Min characters to consider a page non-empty
-extra_slot_count      = 10   # Extra_ columns available (extra_1…extra_10)
-pdftotext_path        = bin/pdftotext.exe
-```
+| Setting | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | `lm_studio` | `freellmapi` or `lm_studio` |
+| `FREE_LLM_API_BASE_URL` | `http://localhost:3001/v1` | Router address |
+| `FREE_LLM_API_KEY` | none | Unified key |
+| `FREE_LLM_MODEL` | `auto` | Model id or routing profile |
+| `FREE_LLM_FALLBACK_MODEL` | empty | Used only to retry a failed request |
+| `LLM_TIMEOUT_SECONDS` | 20 | One request |
+| `LLM_DEADLINE_SECONDS` | 20 | Whole document; 0 = no limit |
+| `LLM_MAX_RETRIES` | 2 | After 429, 5xx, connection errors and timeouts |
+| `LLM_MAX_OUTPUT_TOKENS` | 4096 | Answer length limit |
+| `LLM_PROMPT` | `concise` | `concise` or `full` |
+| `LLM_BATCH_PAGES`, `LLM_BATCH_CHARS` | 4, 6000 | Largest single request |
+| `LLM_CONCURRENCY` | 3 | Requests at once for a long document |
 
 ---
 
@@ -93,14 +137,16 @@ python pipeline.py path\to\invoice.pdf
 
 #### Outputs
 
-For each processed file `sample.pdf`, the pipeline produces up to 5 files in the same directory:
+For each processed file `sample.pdf`, the pipeline produces up to 7 files in the same directory:
 
 | File | Description |
 |------|-------------|
 | `<name>.xlsx` | Final structured Excel spreadsheet conforming to the fixed schema |
 | `<name>_raw.xlsx` | Unconverted Excel preserving raw model values and extra discovered keys |
 | `<name>_hardening_report.json` | Diagnostic report with type warnings, invented keys, and execution metrics |
-| `<name>_response.json` | Full LM Studio request prompt and raw model JSON completion |
+| `<name>_response.json` | Full prompt and raw model answer |
+| `<name>_normalized.json` | Extracted records with every schema field present |
+| `<name>_performance.json` | Status, stage times, tokens and routed model (no document contents) |
 | `<name>_extracted.txt` | Clean text extracted from the document via pdftotext |
 
 ### Process a plain-text file
@@ -109,6 +155,29 @@ For each processed file `sample.pdf`, the pipeline produces up to 5 files in the
 python pipeline.py path\to\invoice.txt
 ```
 
+### Status
+
+`execution_status` in `<name>_performance.json` says whether processing worked:
+`SUCCESS`, `PARTIAL_SUCCESS` (Excel written, but extraction checks still failed),
+`FAILED`, `TIMEOUT`, `RATE_LIMITED` or `INVALID_RESPONSE`. The last four write no
+Excel and exit with code 1.
+
+Accuracy is separate: `accuracy_status` is `NEEDS_REVIEW` when something looks
+wrong, such as a missing number or party, totals that do not add up, or an
+invalid number or date. The console prints each one as `CHECK`.
+`NO_WARNINGS` does not prove that the values are right.
+
+20 seconds per document is a target, not a guarantee. `under_target` and
+`slowest_stage` show what happened in each run.
+
+---
+
+## Web app (InvoiceAI)
+
+A landing page and dashboard (upload, history, JSON/Excel downloads, failed
+invoices) that run this pipeline. Start the model server, then run
+`.\run_invoiceai.bat` and open http://127.0.0.1:8765. See [FRONTEND.md](FRONTEND.md).
+
 ---
 
 ## Testing
@@ -116,13 +185,24 @@ python pipeline.py path\to\invoice.txt
 ### Unit tests (fast, no LLM required)
 
 ```powershell
-python -m unittest tests\test_pipeline.py -v
+python -m unittest discover -s tests
 ```
 
-All 15 unit tests cover: `convert_number`, `convert_date`, `parse_response`,
-`extraction_quality_issues`, `has_usable_extraction`, and `flatten_fixed`.
+They cover parsing, validation, type conversion and the Excel schema, plus the
+model client and the whole command against a fake server that times out, rate
+limits and returns broken answers.
 
-### Full integration test runner (requires LM Studio running)
+### Benchmark (time and accuracy)
+
+```powershell
+python benchmark\run_benchmark.py --label B_freellmapi --pause 3
+python benchmark\compare.py A_lm_studio B_freellmapi --report benchmark\BENCHMARK_REPORT.md
+```
+
+Every document is scored against `benchmark/ground_truth.json` (header fields and
+line items labelled by hand from the 15 samples).
+
+### Full integration test runner (requires a model server)
 
 ```powershell
 # Run all 15 sample invoices
@@ -152,8 +232,11 @@ Results are written to:
 
 ```
 document_excel_pipeline/
-├── pipeline.py                 # Main pipeline (single-file, ~1916 lines)
-├── config.ini                  # Active configuration
+├── pipeline.py                 # Main pipeline
+├── llm_client.py               # Model server settings, requests, retries, deadline
+├── .env                        # Provider and key (git-ignored; copy .env.example)
+├── config.ini                  # LM Studio and PDF settings (git-ignored)
+├── benchmark/                  # Ground truth, timing and accuracy comparison
 ├── config.example.ini          # Config template with comments
 ├── requirements.txt            # Python dependencies
 ├── README.md                   # This file
@@ -168,7 +251,8 @@ document_excel_pipeline/
 │   ├── sample_invoice2.pdf     # Samples 2–15
 │   └── …
 └── tests/
-    └── test_pipeline.py        # 15 unit tests
+    ├── test_pipeline.py        # Parsing, validation, conversion
+    └── test_llm_client.py      # Client and end-to-end with a fake server
 ```
 
 ---
@@ -219,8 +303,11 @@ does not fit the fixed schema.
 
 | Symptom | Likely cause | Fix |
 |---------|-------------|-----|
-| `ConnectionError` / timeout | LM Studio not running | Start LM Studio and load the model |
-| Excel not generated | Validation failed after 3 LLM retries | Check `_pipeline_report.json` for the error detail |
+| `Cannot connect to FreeLLMAPI` | Router not running or wrong port | Start it; check `FREE_LLM_API_BASE_URL` |
+| `RATE_LIMITED` | Free quota used up | Wait, or add another provider key |
+| `TIMEOUT` | Provider too slow | Choose a faster model with `evaluate_models.py` |
+| `Cannot connect to LM Studio` | LM Studio not running | Start LM Studio and load the model |
+| Excel not generated | Validation failed after 3 LLM retries | Check `_hardening_report.json` for the error detail |
 | All fields blank | PDF is scanned (image-only) | OCR is out of scope — use a text-based PDF |
 | Date appears as text | Unusual date format | Check `convert_date()` in `pipeline.py`; add the format string |
 | `RuntimeError: Batch N: extraction failed` | Model hallucinated badly 3× | Try a larger model in LM Studio (`qwen2.5-7b-instruct`) |

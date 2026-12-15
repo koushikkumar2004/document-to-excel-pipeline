@@ -1,0 +1,652 @@
+{
+ "_note": "Hand-labelled from the printed text and page images of test_files/*.pdf. null = the document prints no value, so the field must stay blank. {\"any\": [...]} = more than one reading is defensible. Fields that are ambiguous are left out and not scored.",
+ "samples": {
+  "1": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "INV-3337",
+     "document_date": "2016-01-25",
+     "due_date": "2016-01-31",
+     "reference_number": "12345",
+     "seller_name": "DEMO - Sliced Invoices",
+     "buyer_name": "Test Business",
+     "subtotal_amount": 85,
+     "tax_amount": 8.5,
+     "total_amount": 93.5
+    },
+    "items": [
+     {
+      "name": "Web Design",
+      "quantity": 1,
+      "rate": 85,
+      "line_amount": 85
+     }
+    ]
+   }
+  ],
+  "2": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": null,
+     "document_date": null,
+     "total_amount": null,
+     "subtotal_amount": null,
+     "seller_tax_id": "55-55555"
+    },
+    "items": [
+     {
+      "name": "Data On The Run",
+      "quantity": null,
+      "rate": 14.95,
+      "line_amount": null
+     },
+     {
+      "name": "Mobile Coach",
+      "quantity": null,
+      "rate": 19.95,
+      "line_amount": null
+     },
+     {
+      "name": "Mobile Coach for Windows",
+      "quantity": null,
+      "rate": 15.99,
+      "line_amount": null
+     },
+     {
+      "name": "CopyText Pro",
+      "quantity": null,
+      "rate": 4.99,
+      "line_amount": null
+     }
+    ]
+   }
+  ],
+  "3": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "BR-2026-00001",
+     "document_date": "2026-09-08",
+     "due_date": "2026-09-23",
+     "seller_name": "Sharma Computers",
+     "seller_tax_id": "29AABCS1429B1ZB",
+     "buyer_name": "Mysuru Design Studio",
+     "buyer_tax_id": "29AADCP5498M1ZP",
+     "subtotal_amount": 46500,
+     "tax_amount": 8370,
+     "total_amount": 54870
+    },
+    "items": [
+     {
+      "name": "Laptop / ADP machine",
+      "quantity": 1,
+      "rate": 42000,
+      "line_amount": 49560,
+      "unit": "Nos"
+     },
+     {
+      "name": "ADP input unit",
+      "quantity": 1,
+      "rate": 4500,
+      "line_amount": 5310,
+      "unit": "Nos"
+     }
+    ]
+   }
+  ],
+  "4": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "PO-1001",
+     "document_date": "2026-10-01",
+     "seller_name": "Example Supplies Co.",
+     "buyer_name": "Example Trading Co.",
+     "currency": "USD",
+     "subtotal_amount": 1545,
+     "tax_amount": 123.6,
+     "total_amount": 1743.6
+    },
+    "items": [
+     {
+      "name": "Cotton tote bag, natural",
+      "quantity": 200,
+      "rate": 3.5,
+      "line_amount": 700,
+      "item_code": "TOTE-NAT-01"
+     },
+     {
+      "name": "Kraft mailer box, medium",
+      "quantity": 500,
+      "rate": 0.85,
+      "line_amount": 425,
+      "item_code": "BOX-KRF-M"
+     },
+     {
+      "name": "Recycled tissue paper, pack of 100",
+      "quantity": 20,
+      "rate": 12,
+      "line_amount": 240,
+      "item_code": "TIS-REC-100"
+     },
+     {
+      "name": "Printed thank-you card, A6",
+      "quantity": 1000,
+      "rate": 0.18,
+      "line_amount": 180,
+      "item_code": "CRD-TY-A6"
+     }
+    ]
+   }
+  ],
+  "5": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "DN-8821",
+     "document_date": "2026-03-25",
+     "seller_name": "Northline Press",
+     "buyer_name": "Harborpoint warehouse",
+     "total_amount": null
+    },
+    "items": [
+     {
+      "name": "Dock wayfinding panel, 24 × 36",
+      "quantity": 4,
+      "rate": null,
+      "line_amount": null,
+      "item_code": "NP-110"
+     },
+     {
+      "name": "Bay number vinyl, set of 6",
+      "quantity": {
+       "any": [
+        1,
+        2
+       ]
+      },
+      "rate": null,
+      "line_amount": null,
+      "item_code": "NP-118"
+     },
+     {
+      "name": "Seal kit, dock leveler",
+      "quantity": 1,
+      "rate": null,
+      "line_amount": null,
+      "item_code": "NP-441"
+     }
+    ]
+   }
+  ],
+  "6": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "DC-114",
+     "document_date": "2026-08-14",
+     "buyer_name": "Sri Balaji Agro Mills",
+     "buyer_tax_id": "33AACFS4471M1Z9",
+     "total_amount": 290000
+    },
+    "items": [
+     {
+      "name": "Maize — bulk, in gunny bags",
+      "quantity": 250,
+      "rate": 1160,
+      "line_amount": 290000,
+      "unit": "bags"
+     }
+    ]
+   }
+  ],
+  "7": [
+   {
+    "page": 1,
+    "header": {
+     "document_date": "2004-01-31",
+     "seller_name": "FIRM NAME",
+     "buyer_name": "Jane J. Good Client",
+     "total_amount": 1982.5
+    },
+    "items": [
+     {
+      "name": "Telephone conference with defense attorney",
+      "quantity": 0.1,
+      "rate": 175,
+      "line_amount": 17.5
+     },
+     {
+      "name": "Meeting with Ms. Client",
+      "quantity": 1.5,
+      "rate": 175,
+      "line_amount": 262.5
+     },
+     {
+      "name": "Attend the deposition of Ms. Client",
+      "quantity": 4,
+      "rate": 175,
+      "line_amount": 700
+     },
+     {
+      "name": "Review and summarize deposition",
+      "quantity": 1.5,
+      "rate": 75,
+      "line_amount": 112.5
+     },
+     {
+      "name": "Prepare Motion for Summary Judgment",
+      "quantity": 3,
+      "rate": 175,
+      "line_amount": 525
+     },
+     {
+      "name": "Court run to Civil District Court",
+      "quantity": 1,
+      "rate": 75,
+      "line_amount": 75
+     },
+     {
+      "name": "Crackerjack Court Reporters",
+      "quantity": null,
+      "rate": null,
+      "line_amount": 245
+     },
+     {
+      "name": "Clerk, Civil District Court - filing fee",
+      "quantity": null,
+      "rate": null,
+      "line_amount": 25
+     },
+     {
+      "name": "Civil Sheriff, Orleans Parish",
+      "quantity": null,
+      "rate": null,
+      "line_amount": 20
+     }
+    ]
+   }
+  ],
+  "8": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "0001",
+     "document_date": "2003-05-06",
+     "seller_name": "Your Company",
+     "buyer_name": "Client Name",
+     "subtotal_amount": 495,
+     "tax_amount": null,
+     "total_amount": 495
+    },
+    "items": [
+     {
+      "name": "Training",
+      "quantity": 1,
+      "rate": 50,
+      "line_amount": 150,
+      "unit": "hour"
+     },
+     {
+      "name": "Photography",
+      "quantity": 1,
+      "rate": 25,
+      "line_amount": 25,
+      "unit": "hour"
+     },
+     {
+      "name": "Website Development",
+      "quantity": 1,
+      "rate": 50,
+      "line_amount": 320,
+      "unit": "hour"
+     }
+    ]
+   }
+  ],
+  "9": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "INV-2026-9042",
+     "document_date": "2026-10-15",
+     "due_date": "2026-11-14",
+     "seller_name": "Vortex Tech Solutions Inc.",
+     "seller_tax_id": "94-3829104",
+     "buyer_name": "Acme Retail Group",
+     "buyer_tax_id": "41-9283741",
+     "reference_number": "PO-98214",
+     "currency": "USD",
+     "subtotal_amount": 5500,
+     "tax_amount": 440,
+     "total_amount": 5940
+    },
+    "items": [
+     {
+      "name": "Cloud Architecture Consulting & Optimization",
+      "quantity": 10,
+      "rate": 120,
+      "line_amount": 1200,
+      "unit": "hours",
+      "item_code": "VTS-CLOUD-01"
+     },
+     {
+      "name": "Production Database Migration to Aurora PostgreSQL",
+      "quantity": 1,
+      "rate": 2500,
+      "line_amount": 2500,
+      "unit": "fixed",
+      "item_code": "VTS-MIGR-02"
+     },
+     {
+      "name": "Enterprise Security & SOC2 Compliance Audit",
+      "quantity": 1,
+      "rate": 1800,
+      "line_amount": 1800,
+      "unit": "fixed",
+      "item_code": "VTS-SECA-03"
+     }
+    ]
+   }
+  ],
+  "10": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": null,
+     "document_date": null,
+     "buyer_name": "StemcellCount.com Inc. / Oradix Inc.",
+     "total_amount": 20
+    },
+    "items": [
+     {
+      "name": "Fresh Cells Human WBC",
+      "quantity": 1,
+      "rate": 20,
+      "line_amount": 20
+     }
+    ]
+   }
+  ],
+  "11": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "PL-S-2025-001",
+     "document_date": "2025-10-21",
+     "reference_number": "S-2025-001",
+     "seller_name": "LAKAY BUSINESS LTDA",
+     "buyer_name": null,
+     "total_amount": null
+    },
+    "items": [
+     {
+      "name": "Refined Cane Sugar",
+      "quantity": {
+       "any": [
+        1,
+        10
+       ]
+      },
+      "rate": null,
+      "line_amount": null
+     }
+    ]
+   }
+  ],
+  "12": [
+   {
+    "page": 1,
+    "header": {
+     "document_date": "2019-07-17",
+     "seller_name": "AA SAVER’S MART",
+     "seller_tax_id": "102-694-910-000",
+     "buyer_name": "CITY OF SAN FERNANDO WEST INTEGRATED SCHOOL",
+     "total_amount": null
+    },
+    "items": [
+     {
+      "name": "Fudgee Bar",
+      "quantity": 2,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     },
+     {
+      "name": "C2",
+      "quantity": 6,
+      "rate": null,
+      "line_amount": null,
+      "unit": "bottle"
+     },
+     {
+      "name": "Corn Bits (Snack)",
+      "quantity": 1,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     }
+    ]
+   },
+   {
+    "page": 2,
+    "header": {
+     "document_date": "2019-07-08",
+     "seller_name": "AA SAVER’S MART",
+     "seller_tax_id": "102-694-910-000",
+     "buyer_name": "CITY OF SAN FERNANDO WEST INTEGRATED SCHOOL",
+     "total_amount": null
+    },
+    "items": [
+     {
+      "name": "Monde Mamon",
+      "quantity": 2,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     },
+     {
+      "name": "Monde 40 9x6",
+      "quantity": 1,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     },
+     {
+      "name": "Fudgee Bar",
+      "quantity": 3,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     },
+     {
+      "name": "Rebisco Cressini",
+      "quantity": 3,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     },
+     {
+      "name": "C2",
+      "quantity": 30,
+      "rate": null,
+      "line_amount": null,
+      "unit": "bottle"
+     },
+     {
+      "name": "Water",
+      "quantity": 30,
+      "rate": null,
+      "line_amount": null,
+      "unit": "bottle"
+     },
+     {
+      "name": "Dingdong",
+      "quantity": 2,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     },
+     {
+      "name": "Happy",
+      "quantity": 1,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     },
+     {
+      "name": "Sugo Peanut",
+      "quantity": 4,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     },
+     {
+      "name": "Mentos",
+      "quantity": 2,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     }
+    ]
+   },
+   {
+    "page": 3,
+    "header": {
+     "document_date": "2019-07-23",
+     "seller_name": "FAMILYHEALTH & BEAUTY CORP",
+     "seller_tax_id": "230-393-680-00154",
+     "buyer_name": "CITY OF SAN FERNANDO WEST INTEGRATED SCHOOL",
+     "total_amount": null
+    },
+    "items": [
+     {
+      "name": "Biogesic",
+      "quantity": 10,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pieces"
+     },
+     {
+      "name": "betadine",
+      "quantity": 1,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pieces"
+     },
+     {
+      "name": "Cotton Balls",
+      "quantity": 5,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pack"
+     },
+     {
+      "name": "Mefenamic Acid",
+      "quantity": 10,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pieces"
+     },
+     {
+      "name": "Diatabs",
+      "quantity": 10,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pieces"
+     },
+     {
+      "name": "Neozep",
+      "quantity": 10,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pieces"
+     },
+     {
+      "name": "Solmux",
+      "quantity": 7,
+      "rate": null,
+      "line_amount": null,
+      "unit": "pieces"
+     }
+    ]
+   }
+  ],
+  "13": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "8752",
+     "document_date": "2024-05-22",
+     "seller_name": "CHUNNU LAL BAKERY",
+     "buyer_name": "MEHUL BAKERY",
+     "total_amount": {
+      "any": [
+       null,
+       7950
+      ]
+     }
+    },
+    "items": []
+   }
+  ],
+  "14": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": null,
+     "document_date": null,
+     "seller_name": "TaxUp India",
+     "seller_tax_id": "26AAAA0000A1Z5",
+     "buyer_name": null,
+     "subtotal_amount": {
+      "any": [
+       28000,
+       30000
+      ]
+     },
+     "discount_amount": 2000,
+     "tax_amount": 5040,
+     "total_amount": 33040
+    },
+    "items": [
+     {
+      "name": null,
+      "quantity": 5,
+      "rate": 6000,
+      "line_amount": {
+       "any": [
+        30000,
+        28000,
+        33040
+       ]
+      }
+     }
+    ]
+   }
+  ],
+  "15": [
+   {
+    "page": 1,
+    "header": {
+     "document_number": "244",
+     "document_date": "2024-05-25",
+     "seller_name": "CHUNNU LAL BAKERY",
+     "buyer_name": "SHUBDEEP FLOUR MILL",
+     "reference_number": "1225",
+     "total_amount": 7000
+    },
+    "items": [
+     {
+      "name": "Goods Returned",
+      "quantity": null,
+      "rate": null,
+      "line_amount": 7000
+     }
+    ]
+   }
+  ]
+ }
+}

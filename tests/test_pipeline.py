@@ -4,6 +4,7 @@ Tests parsing, validation, date/numeric conversion, and schema integrity
 without requiring a live LM Studio connection.
 """
 
+import os
 import sys
 import unittest
 from datetime import date
@@ -13,6 +14,9 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+# These tests describe the LM Studio prompt layout, whatever .env selects.
+os.environ["LLM_PROVIDER"] = "lm_studio"
 
 import pipeline
 
@@ -173,6 +177,78 @@ class TestExtractionQuality(unittest.TestCase):
         issues = pipeline.extraction_quality_issues(parsed, batch)
         self.assertTrue(any("price-bearing lines" in issue for issue in issues))
 
+    def test_total_tax_and_due_banner_lines_are_not_items(self):
+        text = (
+            "₹2,399.00 due November 13, 2026\n"
+            "Claude Pro      1   ₹2,033.05   18%   ₹2,033.05\n"
+            "Subtotal        ₹2,033.05\n"
+            "GST - India (18% on ₹2,033.05)   ₹365.95\n"
+            "Total           ₹2,399.00\n"
+            "SM2SLCLO-0002 · ₹2,399.00 due November 13, 2026   Page 1 of 1"
+        )
+        parsed = {
+            "records": [
+                {
+                    "page": 1,
+                    "header": {"total_amount": "2,399.00"},
+                    "line_items": [{"item_description": "Claude Pro", "line_amount": "2,033.05"}],
+                }
+            ]
+        }
+        issues = pipeline.extraction_quality_issues(parsed, [{"page": 1, "text": text}])
+        self.assertFalse(any("price-bearing lines" in issue for issue in issues))
+
+
+class TestNumbersAndColumns(unittest.TestCase):
+    seed_row = ("SL#  Item Code  Item Description  Qty  Unit Price  Total\n"
+                "1  OPVG.40206 10 gm  Bean, Op Vegetable seed. 10   30   13.00   390.00\n"
+                "5  F1VG.30515 10 gm  Bottle Gourd seed 10   10   110.00   1,100.00\n")
+
+    def parsed(self, items):
+        return {"records": [{"page": 1, "header": {}, "line_items": items}]}
+
+    def test_same_number_written_differently_is_not_flagged(self):
+        items = [{"item_description": "Bottle Gourd", "quantity": "10", "rate": "110", "line_amount": "1,100"}]
+        issues = pipeline.extraction_quality_issues(self.parsed(items), [{"page": 1, "text": self.seed_row}])
+        self.assertFalse(any("no matching numeric value" in i for i in issues))
+
+    def test_quantity_taken_from_description_is_flagged(self):
+        items = [{"item_description": "Bean", "quantity": "10", "rate": "30", "line_amount": "390.00"}]
+        issues = pipeline.extraction_quality_issues(self.parsed(items), [{"page": 1, "text": self.seed_row}])
+        self.assertTrue(any("wrong columns" in i and "30 and 13" in i for i in issues))
+
+    def test_tax_inclusive_line_total_is_not_flagged(self):
+        text = "1  Laptop   1   42,000.00   18%   7,560.00   49,560.00\n"
+        items = [{"item_description": "Laptop", "quantity": "1", "rate": "42000", "line_amount": "49560"}]
+        self.assertEqual(pipeline.column_confusions(self.parsed(items), [{"page": 1, "text": text}]), [])
+
+    def test_month_abbreviation_dates_convert(self):
+        self.assertEqual(pipeline.convert_date("13-JUN-2022", "document_date", 2), date(2022, 6, 13))
+        self.assertEqual(pipeline.convert_date("11-Jun-22", "document_date", 2), date(2022, 6, 11))
+
+
+class TestJSONRepair(unittest.TestCase):
+    def wrap(self, content):
+        return {"choices": [{"message": {"content": content}}]}
+
+    def test_missing_quote_in_column_types_is_repaired(self):
+        # Real answer from qwen2.5-3b: perfect data, garbled ending.
+        content = ('{"records":[{"page":1,"header":{"document_number":"INV-3337","total_amount":"93.50"},'
+                   '"line_items":[{"item_description":"Web Design","line_amount":"85.00"}]}],"column_types:{}}')
+        parsed = pipeline.parse_response(self.wrap(content))
+        self.assertEqual(parsed["records"][0]["header"]["document_number"], "INV-3337")
+        self.assertEqual(parsed["records"][0]["line_items"][0]["line_amount"], "85.00")
+
+    def test_answer_missing_final_brace_is_repaired(self):
+        content = '{"records":[{"page":1,"header":{"document_number":"A1"},"line_items":[]}]'
+        parsed = pipeline.parse_response(self.wrap(content))
+        self.assertEqual(parsed["records"][0]["header"]["document_number"], "A1")
+
+    def test_truly_broken_data_still_fails(self):
+        content = '{"records":[{"page":1,"header":{"document_number":"A1'
+        with self.assertRaises(ValueError):
+            pipeline.parse_response(self.wrap(content))
+
 
 class TestJSONParsingAndFallbacks(unittest.TestCase):
     def test_parse_response_markdown_fences(self):
@@ -259,6 +335,33 @@ class TestFlatteningAndSchema(unittest.TestCase):
         # Check line item distinction
         self.assertEqual(rows[0]["item_description"], "Widget A")
         self.assertEqual(rows[1]["item_description"], "Widget B")
+
+
+class TestPromptSpeed(unittest.TestCase):
+    """The prompt layout that lets LM Studio reuse its cache between requests."""
+
+    batch = [{"page": 1, "text": "Item                     Qty        Amount\n\n\n\nWidget A            2        $10.00   "}]
+
+    def test_layout_spaces_are_compacted_for_the_model(self):
+        compact = pipeline.compact_for_model(self.batch[0]["text"])
+        self.assertEqual(compact, "Item   Qty   Amount\n\nWidget A   2   $10.00")
+
+    def test_every_prompt_starts_with_the_fixed_instructions(self):
+        first = pipeline.build_prompt(self.batch, set())
+        self.assertTrue(first.startswith(pipeline.STATIC_INSTRUCTIONS))
+        # Retries must start with the exact first prompt so the cache is reused.
+        self.assertTrue(pipeline.build_recovery_prompt(self.batch, set(), "bad JSON").startswith(first))
+        self.assertTrue(pipeline.build_table_recovery_prompt(self.batch, set(), ["x"]).startswith(first))
+
+    def test_page_specific_keys_come_after_the_document(self):
+        prompt = pipeline.build_prompt(self.batch, {"currency"})
+        self.assertTrue(prompt.startswith(pipeline.STATIC_INSTRUCTIONS))
+        self.assertGreater(prompt.index("Previously observed approved keys"), prompt.index("Widget A"))
+
+    def test_instructions_have_no_unfilled_placeholders(self):
+        self.assertNotIn("{columns}", pipeline.STATIC_INSTRUCTIONS)
+        self.assertNotIn("{extra_count}", pipeline.STATIC_INSTRUCTIONS)
+        self.assertIn("document_number", pipeline.STATIC_INSTRUCTIONS)
 
 
 if __name__ == "__main__":
