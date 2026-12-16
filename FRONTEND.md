@@ -56,12 +56,12 @@ API server variables: `INVOICEAI_PORT` (8765), `INVOICEAI_HOST` (127.0.0.1),
 | GET | `/api/health` | API, model server (`llm`: label, local or cloud, reachable), pdftotext present |
 | GET | `/api/stats` | total / success / failed / processing / queued counts |
 | GET | `/api/invoices` | invoice history |
-| POST | `/api/invoices?filename=x.pdf` | upload one PDF (raw body), queued for processing |
-| GET | `/api/invoices/{id}` | details, normalized data, quality report, log tail |
+| POST | `/api/invoices?filename=x.pdf` | upload one PDF or image (raw body, up to 25 MB), queued for processing |
+| GET | `/api/invoices/{id}` | details, normalized data, quality report, OCR text and page results, stage times, log tail |
 | GET | `/api/invoices/{id}/excel` | the final Excel written by the pipeline |
 | GET | `/api/invoices/{id}/json` | normalized JSON (read from that final Excel) |
-| GET | `/api/invoices/{id}/pdf` | original uploaded PDF |
-| POST | `/api/invoices/{id}/retry` | re-run the pipeline on the stored PDF |
+| GET | `/api/invoices/{id}/original` | uploaded PDF or image (`/pdf` still works) |
+| POST | `/api/invoices/{id}/retry` | re-run the pipeline on the stored file |
 | DELETE | `/api/invoices/{id}` | delete the job folder and its outputs |
 
 ## Notes and limitations
@@ -72,4 +72,6 @@ API server variables: `INVOICEAI_PORT` (8765), `INVOICEAI_HOST` (127.0.0.1),
 - Progress stages come from the pipeline's console output (extracting text, batch N of M, generating Excel).
 - If the API server stops mid-job, that job is marked failed on restart and can be retried.
 - Results from earlier CLI runs in `test_files/` are not imported into the dashboard history.
+- Image upload and the camera use the same queue as PDFs. Every image is one invoice.
+- Browsers allow the camera only on `localhost`/`127.0.0.1` or https.
 - No authentication: the server listens on 127.0.0.1 only.

@@ -8,6 +8,7 @@ export type InvoiceStatus = 'queued' | 'processing' | 'success' | 'failed'
 export interface InvoiceSummary {
   id: string
   filename: string
+  kind: 'pdf' | 'image'
   size_bytes: number | null
   status: InvoiceStatus
   stage: string | null
@@ -46,10 +47,24 @@ export interface QualityReport {
   dropped_columns: Array<Record<string, JsonValue>>
 }
 
+/** How well OCR could read one page. Only present for images and scanned pages. */
+export interface OcrPage {
+  page: number
+  lines: number
+  confidence: number | null
+  low_confidence_lines: number
+  unreadable_lines: number
+  rotation: number
+}
+
 export interface InvoiceDetail extends InvoiceSummary {
   data: ExtractedData | null
   data_error: string | null
   report: QualityReport | null
+  ocr_pages: OcrPage[]
+  /** The text OCR read; null when OCR was not used */
+  extracted_text: string | null
+  stage_seconds: Record<string, number>
   log_tail: string
 }
 
@@ -124,12 +139,12 @@ export const api = {
   upload: (file: File) =>
     request<InvoiceSummary>(`/api/invoices?filename=${encodeURIComponent(file.name)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/pdf' },
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
       body: file,
     }),
   retry: (id: string) => request<InvoiceSummary>(`/api/invoices/${id}/retry`, { method: 'POST' }),
   remove: (id: string) => request<{ deleted: string }>(`/api/invoices/${id}`, { method: 'DELETE' }),
-  pdfUrl: (id: string) => `${API_BASE}/api/invoices/${id}/pdf`,
+  originalUrl: (id: string) => `${API_BASE}/api/invoices/${id}/original`,
 }
 
 /** Download a generated file. Throws ApiError with the server message if unavailable. */

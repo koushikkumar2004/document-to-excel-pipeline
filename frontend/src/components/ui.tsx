@@ -114,3 +114,9 @@ export function SectionHeading({ eyebrow, title, text, center = true }: { eyebro
     </Reveal>
   )
 }
+
+/** Small square showing what was uploaded. `className` sets its size. */
+export function FileBadge({ kind, className = 'h-10 w-10 rounded-xl text-[10px]' }: { kind: 'pdf' | 'image'; className?: string }) {
+  const tint = kind === 'image' ? 'bg-lavender-soft text-primary' : 'bg-coral-soft text-coral-dark'
+  return <span className={`grid shrink-0 place-items-center font-extrabold ${tint} ${className}`}>{kind === 'image' ? 'IMG' : 'PDF'}</span>
+}

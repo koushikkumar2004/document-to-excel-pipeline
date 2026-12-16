@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { ArrowRight, CircleCheck, CloudUpload, FileText, Inbox, LoaderCircle, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { EmptyState, StatusBadge } from '../components/ui'
+import { FileBadge, EmptyState, StatusBadge } from '../components/ui'
 import { formatDate } from '../lib/format'
 import { navigate } from '../lib/router'
 import { useInvoiceStore } from '../lib/store'
@@ -78,7 +78,7 @@ export default function Overview() {
                     onClick={() => navigate(`/app/${inv.status === 'failed' ? 'failed' : 'invoices'}/${inv.id}`)}
                     className="flex w-full items-center gap-4 px-5 py-3.5 text-left transition hover:bg-canvas/70"
                   >
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-coral-soft text-[10px] font-extrabold text-coral-dark">PDF</span>
+                    <FileBadge kind={inv.kind} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold">{inv.filename}</span>
                       <span className="block truncate text-xs text-muted">

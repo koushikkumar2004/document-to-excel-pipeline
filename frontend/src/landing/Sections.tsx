@@ -28,7 +28,7 @@ const ABOUT_CARDS: { icon: LucideIcon; title: string; text: string; tint: string
   {
     icon: ScanText,
     title: 'Intelligent Extraction',
-    text: 'Text is pulled from the PDF and read by a language model that understands invoices in many different layouts — no templates per vendor.',
+    text: 'Text is pulled from the PDF, or read from an image with OCR, and interpreted by a language model that understands invoices in many different layouts — no templates per vendor.',
     tint: 'from-primary-soft to-white text-primary',
   },
   {
@@ -84,7 +84,7 @@ export function About() {
             <div className="flex flex-col items-start gap-4 rounded-[calc(1.5rem-1px)] bg-white/90 p-6 sm:flex-row sm:items-center">
               <Clock className="h-6 w-6 shrink-0 text-primary" />
               <p className="text-muted">
-                <span className="font-semibold text-ink">Manual entry vs. InvoiceAI:</span> instead of copying fields line by line, drop in a PDF and review the structured
+                <span className="font-semibold text-ink">Manual entry vs. InvoiceAI:</span> instead of copying fields line by line, drop in a PDF or a photo and review the structured
                 result. Everything runs on your own computer, so invoice contents never leave it.
               </p>
             </div>
@@ -146,8 +146,8 @@ export function Technology() {
 /* -------------------------------------------------------------- Workflow */
 
 const STEPS: { icon: LucideIcon; title: string; text: string }[] = [
-  { icon: CloudUpload, title: 'Upload PDF', text: 'Drop a text-based PDF invoice.' },
-  { icon: ScanText, title: 'Extract text', text: 'pdftotext reads every page.' },
+  { icon: CloudUpload, title: 'Upload invoice', text: 'Drop a PDF, or scan an image.' },
+  { icon: ScanText, title: 'Extract text', text: 'pdftotext for PDFs, OCR for images and scans.' },
   { icon: Bot, title: 'AI reads it', text: 'A language model finds the invoice facts.' },
   { icon: Braces, title: 'Structured JSON', text: 'Facts are returned as JSON records.' },
   { icon: ShieldCheck, title: 'Validate & normalise', text: 'Checked, retried, numbers and dates typed.' },
@@ -231,10 +231,10 @@ export function TrySection() {
                 Ready to turn your invoices into <span className="font-serif font-semibold italic text-primary">structured data</span>?
               </h2>
               <p className="mt-4 leading-relaxed text-muted">
-                Upload a PDF and the real pipeline processes it. With FreeLLMAPI its text is sent to cloud providers, so use a sample or an invoice you may share. You will see each stage as it happens, then download the Excel file it generates.
+                Upload a PDF or an image and the real pipeline processes it. With FreeLLMAPI its text is sent to cloud providers, so use a sample or an invoice you may share. You will see each stage as it happens, then download the Excel file it generates.
               </p>
               <ul className="mt-6 space-y-3 text-sm text-muted">
-                {['Requires the API adapter and a model server (FreeLLMAPI or LM Studio) to be running', 'Text-based PDFs only (scanned images are not supported)', 'Results also appear in the dashboard history'].map((t) => (
+                {['Requires the API adapter and a model server (FreeLLMAPI or LM Studio) to be running', 'PDFs, scanned PDFs and images (JPG, PNG, WebP, BMP, TIFF). Pictures are read on this computer.', 'Results also appear in the dashboard history'].map((t) => (
                   <li key={t} className="flex items-start gap-2.5">
                     <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-mint" /> {t}
                   </li>

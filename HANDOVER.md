@@ -8,8 +8,8 @@
 
 ## 1. What This Project Does
 
-This tool automates the conversion of PDF invoices into structured Excel
-spreadsheets. You point it at a PDF; an AI model reads the invoice and fills in
+This tool automates the conversion of invoices (PDFs, scanned PDFs, images and
+camera scans) into structured Excel spreadsheets. You point it at a file; an AI model reads the invoice and fills in
 a fixed spreadsheet schema.
 
 The model is reached through `llm_client.py`, which supports two servers:
@@ -28,7 +28,7 @@ Setup and switching back are described under "Model server setup" in the README.
 Complete these steps in order before running anything:
 
 - [ ] Install **Python 3.10+** (tested with 3.13.2)
-- [ ] Run `pip install -r requirements.txt`
+- [ ] Run `python -m pip install -r requirements.txt` (includes the OCR packages, about 300 MB)
 - [ ] Set up **FreeLLMAPI or LM Studio** (README, "Model server setup")
 - [ ] Run a quick test: `python pipeline.py test_files/sample_invoice.pdf`
 - [ ] Check the output: `test_files/sample_invoice.xlsx` should appear
@@ -40,9 +40,10 @@ Complete these steps in order before running anything:
 ### Single invoice
 ```powershell
 python pipeline.py path\to\invoice.pdf
+python pipeline.py path\to\photo.jpg
 ```
 
-The Excel file and a JSON diagnostic report are written next to the PDF.
+The Excel file and a JSON diagnostic report are written next to the input file.
 
 ### Batch test all 15 samples
 ```powershell
@@ -59,6 +60,8 @@ Results appear in `TEST_REPORT.md` and `test_files/milestone7_test_summary.csv`.
 document_excel_pipeline/
 ├── pipeline.py          ← Extraction, prompts, validation, Excel
 ├── llm_client.py        ← Model server settings, requests, retries, deadline
+├── image_preprocessing.py ← Opens, checks and prepares images
+├── ocr_engine.py        ← Local OCR, page layout as text
 ├── .env                 ← Provider and key (never commit)
 ├── config.ini           ← LM Studio and PDF settings
 ├── benchmark/           ← Ground truth, timing and accuracy comparison
@@ -68,7 +71,8 @@ document_excel_pipeline/
 ├── tests/
 │   └── test_*.py        ← Unit tests (need no model server)
 ├── bin/
-│   └── pdftotext.exe    ← PDF text extractor — do NOT delete
+│   ├── pdftotext.exe    ← PDF text extractor — do NOT delete
+│   └── pdftoppm.exe     ← Page renderer for scanned PDFs — do NOT delete
 └── test_files/          ← 15 sample invoices + their Excel outputs
 ```
 
@@ -91,7 +95,8 @@ python -m unittest discover -s tests
 ### Benchmark
 `benchmark/run_benchmark.py` times each stage; `benchmark/compare.py` scores the Excel
 files against `benchmark/ground_truth.json`. Choose a model with
-`benchmark/evaluate_models.py`.
+`benchmark/evaluate_models.py`. `benchmark/ocr_benchmark.py` does the same for images
+and scanned PDFs.
 
 ### Integration tests (need a model server)
 ```powershell
@@ -105,6 +110,10 @@ python test_runner.py --samples 1,3,5,8 --timeout 300
 | Function | What it does |
 |-------|-------------|
 | `extract_pdf()` | Runs `pdftotext.exe`, one text block per page |
+| `extract_image()` | Reads an image or multi-page TIFF with OCR, one text block per page |
+| `ocr_scanned_pages()` | Reads only the PDF pages without usable text with OCR |
+| `load_pages()` (`image_preprocessing.py`) | Checks and prepares the pictures |
+| `read_page()` (`ocr_engine.py`) | OCR for one page; `page_rotation()` and `layout_text()` rebuild the layout |
 | `plan_batches()` | Groups pages into requests; small documents use one |
 | `build_prompt()` | `CONCISE_INSTRUCTIONS` or `STATIC_INSTRUCTIONS` plus the document |
 | `LLMClient.chat()` (`llm_client.py`) | HTTP request, retries, `Retry-After`, deadline, routed model |
@@ -113,6 +122,20 @@ python test_runner.py --samples 1,3,5,8 --timeout 300
 | `validate_document()` | Accuracy warnings for a person; never changes a value |
 | `save_workbook()`, `convert_number()`, `convert_date()` | Excel and types |
 | `main()` | Runs the stages and writes `_performance.json` |
+
+### From the upload button to the Excel file
+1. **Upload Image / Scan Invoice** (`frontend/src/components/UploadPanel.tsx`) adds
+   chosen files or a photo from `CameraCapture.tsx` to the list.
+2. **Process Invoice** sends each file to `POST /api/invoices?filename=...`, the same
+   endpoint PDFs use.
+3. `handle_upload()` (`webapp/api_server.py`) checks type, size and that the image
+   opens, saves it in its own job folder and queues it.
+4. `run_job()` starts `pipeline.py` on the file. OCR turns it into the same
+   `--- Page N ---` text `extract_pdf()` produces; everything after that is shared.
+5. The detail panel shows the OCR text, JSON, warnings, times and the Excel download.
+
+`ocr_engine.py` calls RapidOCR's single steps, so its version is pinned in
+`requirements.txt`. Run `tests/test_ocr.py` before raising it.
 
 ### Retry logic
 For each batch of pages, the pipeline tries up to 3 prompts:
@@ -164,7 +187,8 @@ The pipeline is general-purpose. For a new invoice:
 | `Cannot connect to LM Studio` / `FreeLLMAPI` | That server is not running, or the address is wrong |
 | `FREE_LLM_API_KEY is not set` | Copy `.env.example` to `.env` and paste the unified key |
 | `RuntimeError: Batch N: extraction failed after 3 attempts` | Try a larger Qwen model in LM Studio, or simplify the invoice |
-| Excel is blank / all empty cells | The PDF is image-only (scanned) — pdftotext extracts nothing from images |
+| `No readable text was found` | The page is blank, or the picture is too blurry or small |
+| `The OCR engine is not installed` | Run `python -m pip install -r requirements.txt` |
 | Date shows as `"January 25, 2016"` (text, not date) | This is handled — but check `convert_date()` if a new format appears |
 | `ModuleNotFoundError` | Run `pip install -r requirements.txt` |
 
@@ -189,7 +213,8 @@ git diff HEAD~1 pipeline.py
 
 ## 12. Next Steps / Suggestions for Future Developers
 
-- **OCR support**: Integrate Tesseract or AWS Textract for scanned PDFs.
+- **OCR speed**: Every image loads the OCR models again (a few seconds). A process that stays open would avoid this, but keeps about 650 MB of memory in use.
+- **OCR of real photos**: Build a small labelled set of real phone photos; only simulated ones were tested.
 - **Larger model**: `qwen2.5-7b-instruct` gives more accurate extraction but is slower.
 - **Web UI**: Wrap `pipeline.py` in a simple Flask endpoint for drag-and-drop uploads.
 - **Batch input folder**: Add a CLI flag `--folder` to process an entire directory of PDFs.

@@ -4,6 +4,13 @@ import time
 
 PROCESS_START = time.monotonic()  # before the slow imports, so they are counted
 
+import sys
+import image_preprocessing
+import ocr_engine
+
+if __name__ == "__main__" and any(a.lower().endswith(image_preprocessing.IMAGE_EXTENSIONS) for a in sys.argv[1:]):
+    ocr_engine.preload()  # runs beside the imports below; saves a few seconds
+
 import argparse
 
 import configparser
@@ -13,8 +20,7 @@ import json
 import re
 
 import subprocess
-
-import sys
+import tempfile
 
 from concurrent.futures import ThreadPoolExecutor
 
@@ -23,7 +29,6 @@ from datetime import date, datetime
 from pathlib import Path
 
 import llm_client
-
 from llm_client import LLMError
 
 from openpyxl import Workbook
@@ -137,6 +142,9 @@ if EXTRA_COUNT < 0:
 
 # ============================================================
 
+# Poppler's page renderer sits next to pdftotext; used only for scanned pages.
+PDFTOPPM = PDFTOTEXT.with_name("pdftoppm" + PDFTOTEXT.suffix)
+
 HEADER_COLUMNS = [
 
     "document_type",
@@ -240,6 +248,7 @@ DROPPED_COLUMNS = []
 QUALITY_ISSUES = []
 
 LLM_CALLS = []
+OCR_PAGES = []
 
 STAGE_INTERVALS = {}
 
@@ -357,6 +366,69 @@ def extract_pdf(pdf_path):
         parts.append(f"--- Page {number} ---\n{text.strip()}")
 
     return "\n\n".join(parts), page_count
+
+def visible_chars(text):
+    return len("".join(text.split()))
+
+
+def ocr_page(pixels, number):
+    """OCR one page; returns (text, facts about the reading without its contents)."""
+    with stage("ocr"):
+        result = ocr_engine.read_page(pixels)
+    text = result.pop("text")
+    OCR_PAGES.append({"page": number, **result})
+    log(f"OCR page {number}: {result['lines']} text lines, confidence {result['confidence'] or 0:.0%}")
+    return text
+
+
+def extract_image(image_path):
+    """Read an image (or a multi-page TIFF) with OCR, in the format of extract_pdf."""
+    log("Reading the image with OCR...")
+    with stage("image_preprocessing"):
+        images = image_preprocessing.load_pages(image_path)
+    parts = [
+        f"--- Page {number} ---\n{ocr_page(pixels, number)}"
+        for number, pixels in enumerate(images, start=1)
+    ]
+    return "\n\n".join(parts), len(images)
+
+
+def ocr_scanned_pages(pdf_path, pages):
+    """Fill in the PDF pages that have no usable text layer; others stay untouched."""
+    scanned = [p for p in pages if visible_chars(p["text"]) < SPARSE_THRESHOLD]
+    if not scanned:
+        return False
+    log(f"Reading {len(scanned)} scanned page(s) with OCR...")
+    # The page pictures are deleted together with the folder, also after an error.
+    with tempfile.TemporaryDirectory(prefix="invoice_ocr_") as folder:
+        for page in scanned:
+            with stage("image_preprocessing"):
+                target = Path(folder) / f"page{page['page']}"
+                result = subprocess.run(
+                    [str(PDFTOPPM), "-f", str(page["page"]), "-l", str(page["page"]),
+                     "-scale-to", str(image_preprocessing.WORK_SIDE), "-jpeg", "-singlefile",
+                     str(pdf_path), str(target)],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                )
+                picture = target.with_suffix(".jpg")
+                if result.returncode != 0 or not picture.is_file():
+                    raise RuntimeError(f"pdftoppm could not turn page {page['page']} into a picture.")
+                images = image_preprocessing.load_pages(picture)
+            text = ocr_page(images[0], page["page"])
+            if visible_chars(text) > visible_chars(page["text"]):
+                page["text"] = text
+    return True
+
+
+def ocr_warnings():
+    """Tell a person which pages the OCR engine was unsure about."""
+    return [
+        {"code": "LOW_OCR_CONFIDENCE", "page": p["page"],
+         "message": f"Page {p['page']}: {p['low_confidence_lines'] + p['unreadable_lines']} line(s) were hard to read "
+                    f"({p['unreadable_lines']} left out). Compare the OCR text with the original."}
+        for p in OCR_PAGES if p["low_confidence_lines"] or p["unreadable_lines"]
+    ]
+
 
 def extract_txt(txt_path):
 
@@ -1819,11 +1891,11 @@ def main():
 
     parser = argparse.ArgumentParser(
 
-        description="Extract facts from a text-based PDF or TXT into Excel."
+        description="Extract facts from a PDF, an invoice image or a TXT file into Excel."
 
     )
 
-    parser.add_argument("input_file", nargs="?", help="Input PDF or TXT file")
+    parser.add_argument("input_file", nargs="?", help="Input PDF, image (JPG, PNG, WebP, BMP, TIFF) or TXT file")
 
     parser.add_argument(
 
@@ -1856,9 +1928,9 @@ def main():
 
     extension = input_path.suffix.lower()
 
-    if extension not in (".pdf", ".txt"):
-
-        raise RuntimeError("Only PDF and TXT inputs are supported.")
+    is_image = extension in image_preprocessing.IMAGE_EXTENSIONS
+    if extension not in (".pdf", ".txt") and not is_image:
+        raise RuntimeError("Only PDF, image (JPG, PNG, WebP, BMP, TIFF) and TXT inputs are supported.")
 
     final_path = (
 
@@ -1913,6 +1985,7 @@ def main():
             ),
             "accuracy_warning_codes": sorted({w["code"] for w in accuracy_warnings}),
             "quality_issue_count": len(QUALITY_ISSUES),
+            "ocr_pages": OCR_PAGES,
             "client": LLM.provider,
             "requested_model": LLM.model,
             "routed_via": sorted({c.get("routed_via") or LLM.model for c in routes}),
@@ -1960,29 +2033,31 @@ def main():
 
         log("Extracting text...")
 
-        with stage("pdf_extraction"):
-
-            if extension == ".pdf":
-
-                text, page_count = extract_pdf(input_path)
-
-            else:
-
-                text, page_count = extract_txt(input_path)
-
-        extracted_path.write_text(text, encoding="utf-8")
-
-        log(f"Extracted text saved to: {extracted_path}")
-
+        ocr_start = time.monotonic()
+        if is_image:
+            text, page_count = extract_image(input_path)
+        else:
+            with stage("pdf_extraction"):
+                if extension == ".pdf":
+                    text, page_count = extract_pdf(input_path)
+                else:
+                    text, page_count = extract_txt(input_path)
+            ocr_start = time.monotonic()
         pages = split_pages(text, page_count)
-
-        total_chars = sum(len("".join(p["text"].split())) for p in pages)
+        if extension == ".pdf" and ocr_scanned_pages(input_path, pages):
+            text = "\n\n".join(f"--- Page {p['page']} ---\n{p['text']}" for p in pages)
+        if OCR_PAGES:
+            # The deadline is there to give up on a slow model server. Time spent
+            # on OCR must not be taken from it; the total is still reported.
+            CLIENT.start_deadline(PROCESS_START - FINISH_RESERVE_SECONDS + time.monotonic() - ocr_start)
+        extracted_path.write_text(text, encoding="utf-8")
+        log(f"Extracted text saved to: {extracted_path}")
+        total_chars = sum(visible_chars(p["text"]) for p in pages)
         if total_chars < SPARSE_THRESHOLD:
             # Asking the model would only waste three slow attempts.
             raise RuntimeError(
-                "No extractable text in this file: it looks like a scanned image "
-                f"({total_chars} text characters found). Scanned PDFs need OCR, "
-                "which this pipeline does not do yet."
+                f"No readable text was found in this file ({total_chars} characters"
+                + (" after OCR). Use a sharper, well-lit picture of the whole page." if OCR_PAGES else ").")
             )
 
         batches = plan_batches(pages)
@@ -2121,6 +2196,7 @@ def main():
             )
 
         with stage("validation"):
+            accuracy_warnings.extend(ocr_warnings())
             accuracy_warnings.extend(validate_document(all_records, pages))
 
         excel_start = time.monotonic()
@@ -2217,6 +2293,7 @@ def main():
             "quality_issues": QUALITY_ISSUES,
 
             "accuracy_warnings": accuracy_warnings,
+            "ocr_pages": OCR_PAGES,
 
             "invented_keys": INVENTED_KEYS,
 

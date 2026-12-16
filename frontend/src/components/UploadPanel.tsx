@@ -1,13 +1,62 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowRight, CircleCheck, CloudUpload, Download, FileText, LoaderCircle, TriangleAlert, X } from 'lucide-react'
-import { useRef, useState, type DragEvent } from 'react'
+import { ArrowRight, Camera, CircleCheck, CloudUpload, Download, FileText, ImageUp, LoaderCircle, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { downloadFile } from '../lib/api'
-import { formatBytes } from '../lib/format'
+import { formatBytes, formatDuration, withExtension } from '../lib/format'
 import { navigate } from '../lib/router'
 import { useInvoiceStore } from '../lib/store'
-import { ConnectionNotice, StatusBadge } from './ui'
+import CameraCapture, { cameraSupported } from './CameraCapture'
+import { ConnectionNotice, FileBadge, StatusBadge } from './ui'
 
 const MAX_BYTES = 25 * 1024 * 1024
+const IMAGE_NAME = /\.(jpe?g|png|webp|bmp|tiff?)$/i
+
+type Mode = 'pdf' | 'image'
+
+const MODES: Record<Mode, { label: string; heading: string; hint: string; accept: string }> = {
+  pdf: {
+    label: 'Upload PDF Invoice',
+    heading: 'Drag & drop your PDF invoices here',
+    hint: 'Up to 25 MB each. Scanned PDFs are read with OCR. Several files are processed one after another.',
+    accept: 'application/pdf,.pdf',
+  },
+  image: {
+    label: 'Upload Image / Scan Invoice',
+    heading: 'Drag & drop invoice images here',
+    hint: 'JPG, PNG, WebP, BMP or TIFF, up to 25 MB each. Every image is processed as its own invoice.',
+    accept: 'image/jpeg,image/png,image/webp,image/bmp,image/tiff,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff',
+  },
+}
+
+const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`
+
+/** Why a file cannot be added in this mode, or null when it is fine. The server checks again. */
+function rejection(file: File, mode: Mode): string | null {
+  const isPdf = file.name.toLowerCase().endsWith('.pdf') && (file.type === '' || file.type === 'application/pdf')
+  if (mode === 'pdf' && !isPdf) return IMAGE_NAME.test(file.name) ? 'This is an image: use “Upload Image / Scan Invoice”' : 'Not a PDF file'
+  if (mode === 'image' && isPdf) return 'This is a PDF: use “Upload PDF Invoice”'
+  if (mode === 'image' && /\.hei[cf]$/i.test(file.name)) return 'HEIC photos are not supported: save it as JPG first'
+  if (mode === 'image' && !IMAGE_NAME.test(file.name)) return 'Not a supported image (JPG, PNG, WebP, BMP, TIFF)'
+  if (file.size === 0) return 'File is empty'
+  if (file.size > MAX_BYTES) return 'Larger than 25 MB'
+  return null
+}
+
+/** Preview of a chosen image; falls back to a badge for types a browser cannot show (TIFF). */
+function Thumbnail({ file }: { file: File }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    const next = URL.createObjectURL(file)
+    setUrl(next)
+    return () => URL.revokeObjectURL(next)
+  }, [file])
+  if (!url) return <FileBadge kind="image" className="h-20 w-16 rounded-xl text-[10px]" />
+  return (
+    <a href={url} target="_blank" rel="noreferrer" title="Open full size" className="shrink-0">
+      <img src={url} alt={`Preview of ${file.name}`} onError={() => setUrl(null)} className="h-20 w-16 rounded-xl border border-line bg-canvas object-cover object-top" />
+    </a>
+  )
+}
 
 interface Rejected {
   name: string
@@ -15,13 +64,19 @@ interface Rejected {
 }
 
 /**
- * Drag-and-drop PDF upload connected to POST /api/invoices.
- * Multiple PDFs are supported: the API queues them and processes one at a time.
+ * PDF upload and image upload / camera scan, both connected to POST /api/invoices.
+ * Multiple files are supported: the API queues them and processes one at a time.
  */
 export default function UploadPanel({ variant = 'landing' }: { variant?: 'landing' | 'dashboard' }) {
   const { uploadFiles, invoices, connectionError } = useInvoiceStore()
   const inputRef = useRef<HTMLInputElement>(null)
-  const [files, setFiles] = useState<File[]>([])
+  const replaceRef = useRef<HTMLInputElement>(null)
+  const [mode, setMode] = useState<Mode>('pdf')
+  const [chosen, setChosen] = useState<Record<Mode, File[]>>({ pdf: [], image: [] })
+  const files = chosen[mode]
+  const setFiles = (change: (prev: File[]) => File[]) => setChosen((all) => ({ ...all, [mode]: change(all[mode]) }))
+  const [replacing, setReplacing] = useState<File | null>(null)
+  const [camera, setCamera] = useState(false)
   const [rejected, setRejected] = useState<Rejected[]>([])
   const [dragging, setDragging] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -29,22 +84,27 @@ export default function UploadPanel({ variant = 'landing' }: { variant?: 'landin
   const [submittedIds, setSubmittedIds] = useState<string[]>([])
   const [downloadError, setDownloadError] = useState<string | null>(null)
 
-  function addFiles(list: FileList | null) {
-    if (!list) return
+  function changeMode(next: Mode) {
+    setMode(next)
+    setRejected([])
+    setCamera(false)
+  }
+
+  function addFiles(list: FileList | File[] | null, replaced: File | null = null) {
+    if (!list || submitting) return
     const accepted: File[] = []
     const bad: Rejected[] = []
     for (const file of Array.from(list)) {
-      const isPdf = file.name.toLowerCase().endsWith('.pdf') && (file.type === '' || file.type === 'application/pdf')
-      if (!isPdf) bad.push({ name: file.name, reason: 'Not a PDF file' })
-      else if (file.size === 0) bad.push({ name: file.name, reason: 'File is empty' })
-      else if (file.size > MAX_BYTES) bad.push({ name: file.name, reason: 'Larger than 25 MB' })
+      const reason = rejection(file, mode)
+      if (reason) bad.push({ name: file.name, reason })
       else accepted.push(file)
     }
     setRejected(bad)
     setFiles((prev) => {
-      const key = (f: File) => `${f.name}:${f.size}:${f.lastModified}`
-      const seen = new Set(prev.map(key))
-      return [...prev, ...accepted.filter((f) => !seen.has(key(f)))]
+      const seen = new Set(prev.map(fileKey))
+      const added = accepted.filter((f) => !seen.has(fileKey(f)))
+      if (replaced && added.length) return prev.flatMap((f) => (f === replaced ? added : [f]))
+      return [...prev, ...added]
     })
   }
 
@@ -72,7 +132,7 @@ export default function UploadPanel({ variant = 'landing' }: { variant?: 'landin
   async function download(id: string, name: string) {
     setDownloadError(null)
     try {
-      await downloadFile(id, 'excel', name.replace(/\.pdf$/i, '.xlsx'))
+      await downloadFile(id, 'excel', withExtension(name, '.xlsx'))
     } catch (err) {
       setDownloadError((err as Error).message)
     }
@@ -85,6 +145,23 @@ export default function UploadPanel({ variant = 'landing' }: { variant?: 'landin
   return (
     <div className="space-y-5">
       {connectionError && <ConnectionNotice message={connectionError} compact={variant === 'landing'} />}
+
+      <div role="group" aria-label="Input method" className="grid gap-2 sm:grid-cols-2">
+        {(Object.keys(MODES) as Mode[]).map((m) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={mode === m}
+            disabled={submitting}
+            onClick={() => changeMode(m)}
+            className={`flex items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-semibold transition disabled:opacity-60 ${
+              mode === m ? 'border-primary bg-primary-soft/60 text-ink' : 'border-line bg-white text-muted hover:text-ink'
+            }`}
+          >
+            {m === 'pdf' ? <FileText className="h-4 w-4" /> : <ImageUp className="h-4 w-4" />} {MODES[m].label}
+          </button>
+        ))}
+      </div>
 
       <motion.div
         onDragOver={(e) => {
@@ -99,25 +176,56 @@ export default function UploadPanel({ variant = 'landing' }: { variant?: 'landin
         }`}
       >
         <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-primary-soft to-lavender-soft">
-          <CloudUpload className="h-8 w-8 text-primary" />
+          {mode === 'pdf' ? <CloudUpload className="h-8 w-8 text-primary" /> : <ImageUp className="h-8 w-8 text-primary" />}
         </div>
-        <p className="mt-4 font-display text-lg font-bold">Drag & drop your PDF invoices here</p>
-        <p className="mt-1 text-sm text-muted">Text-based PDFs, up to 25 MB each. Several files are processed one after another.</p>
-        <button type="button" className="btn-ghost mt-5" onClick={() => inputRef.current?.click()}>
-          Browse files
-        </button>
+        <p className="mt-4 font-display text-lg font-bold">{MODES[mode].heading}</p>
+        <p className="mt-1 text-sm text-muted">{MODES[mode].hint}</p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button type="button" className="btn-ghost" disabled={submitting} onClick={() => inputRef.current?.click()}>
+            Browse files
+          </button>
+          {mode === 'image' && cameraSupported() && (
+            <button type="button" className="btn-soft" disabled={submitting} onClick={() => setCamera(true)}>
+              <Camera className="h-4 w-4" /> Scan with camera
+            </button>
+          )}
+        </div>
         <input
           ref={inputRef}
           type="file"
-          accept="application/pdf,.pdf"
+          accept={MODES[mode].accept}
           multiple
+          tabIndex={-1}
+          aria-label="Choose invoice files"
           className="sr-only"
           onChange={(e) => {
             addFiles(e.target.files)
             e.target.value = ''
           }}
         />
+        <input
+          ref={replaceRef}
+          type="file"
+          accept={MODES.image.accept}
+          tabIndex={-1}
+          aria-label="Choose a replacement image"
+          className="sr-only"
+          onChange={(e) => {
+            addFiles(e.target.files, replacing)
+            e.target.value = ''
+          }}
+        />
       </motion.div>
+
+      {camera && (
+        <CameraCapture
+          onClose={() => setCamera(false)}
+          onCapture={(file) => {
+            addFiles([file])
+            setCamera(false)
+          }}
+        />
+      )}
 
       <AnimatePresence initial={false}>
         {rejected.map((r) => (
@@ -138,18 +246,33 @@ export default function UploadPanel({ variant = 'landing' }: { variant?: 'landin
           <AnimatePresence initial={false}>
             {files.map((f) => (
               <motion.div
-                key={`${f.name}:${f.size}:${f.lastModified}`}
+                key={fileKey(f)}
                 layout
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, x: -12 }}
                 className="flex items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3"
               >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-coral-soft text-[10px] font-extrabold text-coral-dark">PDF</span>
+                {mode === 'image' ? <Thumbnail file={f} /> : <FileBadge kind="pdf" />}
                 <div className="min-w-0 flex-1 text-left">
                   <p className="truncate text-sm font-semibold">{f.name}</p>
                   <p className="text-xs text-muted">{formatBytes(f.size)}</p>
                 </div>
+                {mode === 'image' && (
+                  <button
+                    type="button"
+                    aria-label={`Replace ${f.name}`}
+                    title="Replace"
+                    disabled={submitting}
+                    onClick={() => {
+                      setReplacing(f)
+                      replaceRef.current?.click()
+                    }}
+                    className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-primary-soft hover:text-primary disabled:opacity-40"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label={`Remove ${f.name}`}
@@ -169,7 +292,7 @@ export default function UploadPanel({ variant = 'landing' }: { variant?: 'landin
               </>
             ) : (
               <>
-                Process {files.length > 1 ? `${files.length} invoices` : 'invoice'} <ArrowRight className="h-4 w-4" />
+                Process {files.length > 1 ? `${files.length} Invoices` : 'Invoice'} <ArrowRight className="h-4 w-4" />
               </>
             )}
           </button>
@@ -217,7 +340,7 @@ export default function UploadPanel({ variant = 'landing' }: { variant?: 'landin
                 {inv.status === 'success' && (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <p className="flex flex-1 items-center gap-1.5 text-sm text-mint-dark">
-                      <CircleCheck className="h-4 w-4" /> Excel generated
+                      <CircleCheck className="h-4 w-4" /> Excel generated in {formatDuration(inv.elapsed_seconds)}
                       {inv.warning_count ? ' — review the warnings before use.' : '.'}
                     </p>
                     <button type="button" className="btn-soft py-2" onClick={() => download(inv.id, inv.filename)}>

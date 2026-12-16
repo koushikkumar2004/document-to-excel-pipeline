@@ -19,7 +19,7 @@ const NAV: { view: View; label: string; icon: LucideIcon; path: string }[] = [
 
 const TITLES: Record<View, { title: string; text: string }> = {
   overview: { title: 'Overview', text: 'Live statistics from the processing pipeline.' },
-  upload: { title: 'Upload invoices', text: 'Send PDF invoices to the pipeline.' },
+  upload: { title: 'Upload invoices', text: 'Send PDF invoices, invoice images or camera scans to the pipeline.' },
   invoices: { title: 'Invoice History', text: 'Every invoice processed through this workspace.' },
   failed: { title: 'Failed Invoices', text: 'Documents the pipeline could not process, with the actual errors.' },
 }

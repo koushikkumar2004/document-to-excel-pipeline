@@ -46,3 +46,8 @@ export function displayValue(value: unknown) {
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
 }
+
+/** invoice.pdf or invoice.jpg -> invoice.xlsx */
+export function withExtension(filename: string, extension: string) {
+  return filename.replace(/\.[^.]+$/, '') + extension
+}

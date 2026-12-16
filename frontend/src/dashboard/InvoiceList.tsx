@@ -1,6 +1,6 @@
 import { ArrowUpDown, ChevronRight, CircleCheck, CloudUpload, History, LoaderCircle, RotateCcw, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { EmptyState, StatusBadge } from '../components/ui'
+import { FileBadge, EmptyState, StatusBadge } from '../components/ui'
 import type { InvoiceStatus, InvoiceSummary } from '../lib/api'
 import { formatAmount, formatDate } from '../lib/format'
 import { navigate } from '../lib/router'
@@ -167,7 +167,7 @@ export default function InvoiceList({ mode, selectedId }: { mode: 'all' | 'faile
                   >
                     <td className="max-w-[260px] px-5 py-3.5">
                       <div className="flex items-center gap-3">
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-coral-soft text-[9px] font-extrabold text-coral-dark">PDF</span>
+                        <FileBadge kind={inv.kind} className="h-9 w-9 rounded-xl text-[9px]" />
                         <span className="truncate font-semibold" title={inv.filename}>
                           {inv.filename}
                         </span>
@@ -226,7 +226,7 @@ export default function InvoiceList({ mode, selectedId }: { mode: 'all' | 'faile
               <li key={inv.id}>
                 <button type="button" onClick={() => navigate(`${base}/${inv.id}`)} className="w-full p-4 text-left">
                   <div className="flex items-start gap-3">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-coral-soft text-[9px] font-extrabold text-coral-dark">PDF</span>
+                    <FileBadge kind={inv.kind} className="h-9 w-9 rounded-xl text-[9px]" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">{inv.filename}</p>
                       <p className="text-xs text-muted">{formatDate(inv.uploaded_at)}</p>

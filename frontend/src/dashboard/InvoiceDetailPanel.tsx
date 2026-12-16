@@ -2,9 +2,9 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Braces, ExternalLink, FileSpreadsheet, Info, LoaderCircle, RotateCcw, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import JsonViewer from '../components/JsonViewer'
-import { StatusBadge } from '../components/ui'
+import { FileBadge, StatusBadge } from '../components/ui'
 import { api, downloadFile, type InvoiceDetail, type InvoiceSummary, type JsonValue } from '../lib/api'
-import { displayValue, formatAmount, formatBytes, formatDate, formatDuration, humanize } from '../lib/format'
+import { displayValue, formatAmount, formatBytes, formatDate, formatDuration, humanize, withExtension } from '../lib/format'
 import { useInvoiceStore } from '../lib/store'
 
 const PRIMARY_FIELDS: [string, string][] = [
@@ -114,7 +114,7 @@ function PanelBody({ summary, onClose }: { summary: InvoiceSummary; onClose: () 
       {/* Header */}
       <div className="border-b border-line bg-white px-5 py-4 sm:px-6">
         <div className="flex items-start gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-coral-soft text-[10px] font-extrabold text-coral-dark">PDF</span>
+          <FileBadge kind={summary.kind} className="h-11 w-11 rounded-2xl text-[10px]" />
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-lg font-extrabold" title={summary.filename}>
               {summary.filename}
@@ -138,7 +138,7 @@ function PanelBody({ summary, onClose }: { summary: InvoiceSummary; onClose: () 
               type="button"
               className="btn-primary py-2"
               disabled={busy === 'excel'}
-              onClick={() => act('excel', () => downloadFile(summary.id, 'excel', summary.filename.replace(/\.pdf$/i, '.xlsx')))}
+              onClick={() => act('excel', () => downloadFile(summary.id, 'excel', withExtension(summary.filename, '.xlsx')))}
             >
               {busy === 'excel' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />} Download Excel
             </button>
@@ -149,12 +149,12 @@ function PanelBody({ summary, onClose }: { summary: InvoiceSummary; onClose: () 
             </span>
           )}
           {summary.has_excel && (
-            <button type="button" className="btn-ghost py-2" disabled={busy === 'json'} onClick={() => act('json', () => downloadFile(summary.id, 'json', summary.filename.replace(/\.pdf$/i, '.json')))}>
+            <button type="button" className="btn-ghost py-2" disabled={busy === 'json'} onClick={() => act('json', () => downloadFile(summary.id, 'json', withExtension(summary.filename, '.json')))}>
               <Braces className="h-4 w-4" /> Download JSON
             </button>
           )}
-          <a href={api.pdfUrl(summary.id)} target="_blank" rel="noreferrer" className="btn-ghost py-2">
-            <ExternalLink className="h-4 w-4" /> Original PDF
+          <a href={api.originalUrl(summary.id)} target="_blank" rel="noreferrer" className="btn-ghost py-2">
+            <ExternalLink className="h-4 w-4" /> Original {summary.kind === 'image' ? 'image' : 'PDF'}
           </a>
           {summary.status === 'failed' && (
             <button type="button" className="btn-soft py-2" disabled={busy === 'retry'} onClick={() => act('retry', () => retry(summary.id))}>
@@ -232,6 +232,7 @@ function PanelBody({ summary, onClose }: { summary: InvoiceSummary; onClose: () 
               </div>
             )}
             {summary.status === 'failed' && <FailureCard detail={detail} />}
+            {detail.ocr_pages.length > 0 && <OcrSection detail={detail} />}
 
             {detail.data_error && <p className="rounded-2xl bg-coral-soft p-4 text-sm text-coral-dark">{detail.data_error}</p>}
 
@@ -251,6 +252,7 @@ function PanelBody({ summary, onClose }: { summary: InvoiceSummary; onClose: () 
                   <h3 className="text-sm font-bold uppercase tracking-wider text-muted">Document</h3>
                   <dl className="mt-4 grid gap-x-6 gap-y-4 sm:grid-cols-2">
                     <Field label="Original filename" value={summary.filename} />
+                    <Field label="Validation" value={warnings ? `${warnings} value${warnings === 1 ? '' : 's'} to check` : 'No problems found'} />
                     <Field label="Processing status" value={summary.status === 'success' ? `Success · ${formatDuration(summary.elapsed_seconds)}` : summary.status} />
                     {PRIMARY_FIELDS.filter(([k]) => doc[k] != null).map(([k, label]) => (
                       <Field key={k} label={label} value={displayValue(doc[k])} />
@@ -367,7 +369,7 @@ function PanelBody({ summary, onClose }: { summary: InvoiceSummary; onClose: () 
               <p className="text-xs text-muted">
                 Normalized output read from the final Excel file the pipeline generated (fixed schema, typed numbers and dates). This is not the raw model response.
               </p>
-              <JsonViewer value={jsonOutput} onDownload={() => act('json', () => downloadFile(summary.id, 'json', summary.filename.replace(/\.pdf$/i, '.json')))} />
+              <JsonViewer value={jsonOutput} onDownload={() => act('json', () => downloadFile(summary.id, 'json', withExtension(summary.filename, '.json')))} />
             </>
           ) : (
             <div className="card p-6 text-center text-sm text-muted">
@@ -392,6 +394,40 @@ function PanelBody({ summary, onClose }: { summary: InvoiceSummary; onClose: () 
         )}
       </div>
     </>
+  )
+}
+
+const STAGE_LABELS: [string, string][] = [
+  ['image_preprocessing', 'Image preparation'],
+  ['ocr', 'OCR'],
+  ['llm', 'AI extraction'],
+  ['excel_generation', 'Excel'],
+]
+
+/** The text OCR read from the picture, so it can be compared with the original. */
+function OcrSection({ detail }: { detail: InvoiceDetail }) {
+  const unsure = detail.ocr_pages.reduce((n, p) => n + p.low_confidence_lines + p.unreadable_lines, 0)
+  const scores = detail.ocr_pages.flatMap((p) => (p.confidence == null ? [] : [p.confidence]))
+  const average = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null
+  const times = STAGE_LABELS.filter(([k]) => detail.stage_seconds[k] != null)
+  return (
+    <section className="card p-5">
+      <h3 className="text-sm font-bold uppercase tracking-wider text-muted">OCR</h3>
+      <p className="mt-2 text-sm">
+        {detail.ocr_pages.length} page{detail.ocr_pages.length === 1 ? '' : 's'} read from pictures
+        {average != null && `, engine confidence ${(average * 100).toFixed(0)}%`}
+        {unsure > 0 ? `. ${unsure} line${unsure === 1 ? ' was' : 's were'} hard to read.` : '.'}
+      </p>
+      {times.length > 0 && (
+        <p className="mt-1 text-xs text-muted">{times.map(([k, label]) => `${label} ${formatDuration(detail.stage_seconds[k])}`).join(' · ')}</p>
+      )}
+      {detail.extracted_text && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-semibold text-primary">Show OCR text</summary>
+          <pre className="mt-3 max-h-[420px] overflow-auto rounded-2xl bg-canvas p-4 font-mono text-[11.5px] leading-5 text-ink/80">{detail.extracted_text}</pre>
+        </details>
+      )}
+    </section>
   )
 }
 

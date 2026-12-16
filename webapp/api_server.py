@@ -1,13 +1,13 @@
 """
 InvoiceAI web API: a thin adapter around the existing CLI pipeline.
 
-It does NOT change or re-implement any extraction logic. Each uploaded PDF is
-saved into its own job folder and processed by running the unchanged
+It does NOT change or re-implement any extraction logic. Each uploaded PDF or
+image is saved into its own job folder and processed by running the unchanged
 ``pipeline.py`` as a subprocess, exactly like the CLI:
 
-    python pipeline.py <job_folder>/<file>.pdf
+    python pipeline.py <job_folder>/<file>.pdf      (or .jpg, .png, ...)
 
-The pipeline writes its usual outputs next to the PDF (final Excel, raw
+The pipeline writes its usual outputs next to that file (final Excel, raw
 Excel, extracted text, response JSON, hardening report). This server only
 reads those files back and serves them to the frontend.
 
@@ -44,6 +44,7 @@ from openpyxl import load_workbook
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR))
 
+import image_preprocessing  # noqa: E402  (shared with pipeline.py)
 import llm_client  # noqa: E402  (shared with pipeline.py)
 
 PIPELINE = PROJECT_DIR / "pipeline.py"
@@ -68,7 +69,7 @@ LINE_ITEM_COLUMNS = [
     "item_code", "item_description", "quantity", "unit", "rate", "line_amount",
 ]
 
-JOB_LOCK = threading.Lock()
+JOB_LOCK = threading.RLock()
 WORK_QUEUE: "queue.Queue[str]" = queue.Queue()
 
 
@@ -104,12 +105,28 @@ def job_dir(job_id):
     return path if path.is_dir() else None
 
 
+def retry_locked(action, seconds=3.0):
+    """Run a file action, waiting while another program (OneDrive, antivirus) has
+    the file open: Windows then refuses with "Access is denied"."""
+    give_up = time.monotonic() + seconds
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if time.monotonic() > give_up:
+                raise
+            time.sleep(0.05)
+
+
 def read_job(job_id):
     folder = job_dir(job_id)
     if not folder:
         return None
     try:
-        return json.loads((folder / "job.json").read_text(encoding="utf-8"))
+        # The lock matters: on Windows job.json cannot be replaced while it is read.
+        with JOB_LOCK:
+            text = retry_locked(lambda: (folder / "job.json").read_text(encoding="utf-8"))
+        return json.loads(text)
     except (OSError, ValueError):
         return None
 
@@ -117,8 +134,10 @@ def read_job(job_id):
 def write_job(job):
     folder = JOBS_DIR / job["id"]
     tmp = folder / "job.json.tmp"
-    tmp.write_text(json.dumps(job, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, folder / "job.json")
+    text = json.dumps(job, indent=2, ensure_ascii=False)
+    with JOB_LOCK:
+        retry_locked(lambda: tmp.write_text(text, encoding="utf-8"))
+        retry_locked(lambda: os.replace(tmp, folder / "job.json"))
 
 
 def update_job(job_id, **changes):
@@ -153,7 +172,8 @@ def output_paths(job):
     folder = JOBS_DIR / job["id"]
     stem = job["stored_stem"]
     return {
-        "pdf": folder / f"{stem}.pdf",
+        # The uploaded PDF or image; jobs from before image upload are all PDFs.
+        "original": folder / f"{stem}{job.get('extension', '.pdf')}",
         "excel": folder / f"{stem}.xlsx",
         "raw_excel": folder / f"{stem}_raw.xlsx",
         "extracted": folder / f"{stem}_extracted.txt",
@@ -247,8 +267,25 @@ def tail_text(path, max_chars=6000):
     return text[-max_chars:]
 
 
+def head_text(path, max_chars=200000):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as file:
+            return file.read(max_chars)
+    except OSError:
+        return None
+
+
 def classify_error(message):
     text = (message or "").lower()
+    # Image and OCR problems first: their messages must not be taken for others.
+    if "ocr engine" in text:
+        return "The OCR engine could not run. Install the packages from requirements.txt, then retry."
+    if "no readable text" in text:
+        return "No readable text was found. Use a sharper, well-lit picture that shows the whole invoice."
+    if "ocr failed" in text:
+        return "The OCR engine could not read this page. Try another picture of the invoice."
+    if "the image " in text or "the tiff " in text:
+        return "The image could not be opened. Export or photograph it again as JPG or PNG."
     if "free_llm_api_key is not set" in text:
         return "FreeLLMAPI is selected but no key is set. Add FREE_LLM_API_KEY to the .env file, then retry."
     if "freellmapi" in text:
@@ -284,8 +321,10 @@ def classify_error(message):
         return "The model's output failed validation after all retry prompts."
     if "pdftotext" in text:
         return "Text could not be extracted from the PDF."
-    if "no extractable text" in text or "no text" in text or "scanned" in text:
-        return "No text found in the PDF. Scanned (image-only) PDFs are not supported."
+    if "pdftoppm" in text:
+        return "A scanned page of the PDF could not be turned into a picture for OCR."
+    if "no extractable text" in text:  # jobs that failed before OCR was added
+        return "No text was found in the PDF. Retry: scanned PDFs are now read with OCR."
     if "http 401" in text:
         return "LM Studio rejected the token in config.ini."
     if "lm studio http" in text:
@@ -306,7 +345,9 @@ def progress_from_log(log_text):
     for line in log_text.splitlines():
         line = line.strip()
         if line.startswith("Extracting text"):
-            stage = "Extracting text from PDF"
+            stage = "Extracting text"
+        if line.startswith("Reading") and "OCR" in line:
+            stage = "Reading the image with OCR"
         match = re.match(r"^\[(\d+)/(\d+)\] Batch", line)
         if match:
             stage = f"AI extraction: batch {match.group(1)} of {match.group(2)}"
@@ -334,7 +375,7 @@ def run_job(job_id):
     try:
         with open(paths["log"], "w", encoding="utf-8") as log_file:
             process = subprocess.Popen(
-                [sys.executable, str(PIPELINE), str(paths["pdf"])],
+                [sys.executable, str(PIPELINE), str(paths["original"])],
                 cwd=str(PROJECT_DIR),
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
@@ -345,7 +386,10 @@ def run_job(job_id):
                     return_code = process.wait(timeout=2)
                     break
                 except subprocess.TimeoutExpired:
-                    update_job(job_id, stage=progress_from_log(tail_text(paths["log"], 20000)))
+                    try:
+                        update_job(job_id, stage=progress_from_log(tail_text(paths["log"], 20000)))
+                    except OSError:
+                        pass  # only the progress text; the next round tries again
                     if time.time() - started > PIPELINE_TIMEOUT_SECONDS:
                         process.kill()
                         process.wait()
@@ -467,6 +511,7 @@ def public_job(job):
     return {
         "id": job["id"],
         "filename": job["filename"],
+        "kind": "pdf" if paths["original"].suffix == ".pdf" else "image",
         "size_bytes": job.get("size_bytes"),
         "status": job["status"],
         "stage": job.get("stage"),
@@ -521,6 +566,11 @@ def job_detail(job):
         }
         if isinstance(report, dict) else None
     )
+    # What the model was given to read, and how OCR did where it was used.
+    performance = read_json_file(paths["performance"]) or {}
+    detail["ocr_pages"] = performance.get("ocr_pages") or []
+    detail["stage_seconds"] = performance.get("stage_seconds") or {}
+    detail["extracted_text"] = head_text(paths["extracted"]) if detail["ocr_pages"] else None
     detail["log_tail"] = tail_text(paths["log"], 4000)
     return detail
 
@@ -676,10 +726,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.cors()
                 self.end_headers()
                 return self.wfile.write(body)
-            if parts[3] == "pdf":
-                if not paths["pdf"].is_file():
-                    return self.send_error_json(404, "Original PDF not found.")
-                return self.send_file(paths["pdf"], None, "application/pdf")
+            if parts[3] in ("pdf", "original"):  # "pdf" is the older name
+                if not paths["original"].is_file():
+                    return self.send_error_json(404, "Original file not found.")
+                return self.send_file(paths["original"])
         return self.send_error_json(404, "Not found.")
 
     def do_POST(self):
@@ -717,8 +767,10 @@ class Handler(BaseHTTPRequestHandler):
         filename = (query.get("filename") or [self.headers.get("X-Filename", "")])[0]
         filename = unquote(filename).strip() or "invoice.pdf"
         filename = Path(filename.replace("\\", "/")).name
-        if not filename.lower().endswith(".pdf"):
-            return self.send_error_json(400, "Only PDF files are supported.")
+        extension = Path(filename).suffix.lower()
+        is_image = extension in image_preprocessing.IMAGE_EXTENSIONS
+        if extension != ".pdf" and not is_image:
+            return self.send_error_json(400, "Only PDF, JPG, PNG, WebP, BMP and TIFF files are supported.")
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -728,18 +780,24 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_UPLOAD_BYTES:
             return self.send_error_json(413, "File is larger than 25 MB.")
         data = self.rfile.read(length)
-        if not data.startswith(b"%PDF-"):
+        if is_image:
+            try:
+                image_preprocessing.check_image(data)
+            except image_preprocessing.ImageError as exc:
+                return self.send_error_json(400, str(exc))
+        elif not data.startswith(b"%PDF-"):
             return self.send_error_json(400, "This file is not a valid PDF (missing PDF header).")
 
         job_id = uuid.uuid4().hex[:12]
         folder = JOBS_DIR / job_id
         folder.mkdir(parents=True, exist_ok=False)
         stem = safe_stem(filename)
-        (folder / f"{stem}.pdf").write_bytes(data)
+        (folder / f"{stem}{extension}").write_bytes(data)
         job = {
             "id": job_id,
             "filename": filename,
             "stored_stem": stem,
+            "extension": extension,
             "size_bytes": len(data),
             "status": "queued",
             "stage": "Waiting in queue",
